@@ -11,51 +11,32 @@ import {
   ABOUT_SETTINGS_SLOT,
   parseAboutSettings,
   type AboutSettings,
+  type LegacyBodyRow,
 } from '@/lib/about-page'
 
-export type AboutBlock = {
-  id: string
-  block_type: 'text' | 'image' | 'text_image'
-  title: string | null
-  content: string
-  image_url: string | null
-  image_alt: string | null
-}
-
 /**
- * Everything the About page shows. admin_page_content is admin-only
- * under RLS, so fellows used to get an empty body here; read this one
- * page with the service role instead, for any signed-in viewer (the
- * caller checks sign-in). Only page_id 'about' is ever returned.
+ * The About page's header and blocks. admin_page_content is admin-only
+ * under RLS, so read this one page with the service role for any
+ * signed-in viewer. Only page_id 'about' is ever returned. The old
+ * 'body' rows are read too, to convert a page saved before blocks.
  */
-export async function loadAboutPage(): Promise<{ settings: AboutSettings; blocks: AboutBlock[] }> {
+export async function loadAboutPage(): Promise<AboutSettings> {
   // Exported from a 'use server' file, so it is callable as an action:
   // never hand the service-role read to a signed-out caller.
-  if (!(await getCurrentUser())) return { settings: parseAboutSettings(null), blocks: [] }
-  const admin = createAdminClient()
-  const { data, error } = await admin
+  if (!(await getCurrentUser())) return parseAboutSettings(null)
+
+  const { data, error } = await createAdminClient()
     .from('admin_page_content')
     .select('id, slot_name, block_type, title, content, image_url, image_alt, order_index')
     .eq('page_id', ABOUT_PAGE_ID)
     .in('slot_name', [ABOUT_SETTINGS_SLOT, ABOUT_BODY_SLOT])
     .order('order_index', { ascending: true })
-
   if (error) console.error('[about] Failed to load about page content:', error)
+
   const rows = data ?? []
   const settingsRow = rows.find((r) => r.slot_name === ABOUT_SETTINGS_SLOT)
-  return {
-    settings: parseAboutSettings(settingsRow?.content ?? null),
-    blocks: rows
-      .filter((r) => r.slot_name === ABOUT_BODY_SLOT)
-      .map((r) => ({
-        id: r.id,
-        block_type: r.block_type,
-        title: r.title,
-        content: r.content,
-        image_url: r.image_url,
-        image_alt: r.image_alt,
-      })),
-  }
+  const bodyRows = rows.filter((r) => r.slot_name === ABOUT_BODY_SLOT) as LegacyBodyRow[]
+  return parseAboutSettings(settingsRow?.content ?? null, bodyRows)
 }
 
 export async function saveAboutSettings(input: AboutSettings): Promise<{ ok: boolean; message: string }> {
@@ -64,9 +45,10 @@ export async function saveAboutSettings(input: AboutSettings): Promise<{ ok: boo
     return { ok: false, message: 'Your admin role can’t change the About page.' }
   }
 
-  // Normalise through the parser so only known fields/fonts are stored.
+  // Normalise through the parser so only known fields and blocks are stored.
   const settings = parseAboutSettings(input)
   const content = JSON.stringify(settings)
+  if (content.length > 500_000) return { ok: false, message: 'The page is too large to save.' }
   const supabase = await createClient()
 
   const { data: existing, error: findError } = await supabase
@@ -88,13 +70,13 @@ export async function saveAboutSettings(input: AboutSettings): Promise<{ ok: boo
         slot_name: ABOUT_SETTINGS_SLOT,
         block_type: 'text',
         order_index: 0,
-        title: 'About page settings',
+        title: 'About page',
         content,
         created_by: user.id,
       })
 
   if (error) {
-    console.error('[about] Failed to save about settings:', error)
+    console.error('[about] Failed to save about page:', error)
     return { ok: false, message: error.message }
   }
 

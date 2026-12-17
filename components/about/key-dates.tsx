@@ -32,7 +32,7 @@ function lengthLabel(minutes: number | null): string | null {
   return `${minutes} minutes`
 }
 
-export async function KeyDates() {
+export async function KeyDates({ title }: { title?: string } = {}) {
   const curriculum = await loadFullCurriculum()
   const now = Date.now()
 
@@ -64,7 +64,7 @@ export async function KeyDates() {
     <section aria-labelledby="key-dates-heading" className="space-y-6">
       <div className="space-y-1">
         <h2 id="key-dates-heading" className="text-2xl">
-          Key Dates
+          {title?.trim() || 'Key Dates'}
         </h2>
         <p className="text-sm text-muted-foreground">
           Your live sessions. All times are Eastern. The Zoom link is on each session&apos;s page.
