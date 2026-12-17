@@ -8,6 +8,7 @@ import {
 } from '@/components/notifications/notifications-feed'
 import { getNotificationFeedForUser } from '@/lib/notifications/feed'
 import type { NotificationKind } from '@/lib/notifications/types'
+import { attachmentLinks } from '@/lib/notifications/attachments'
 
 export const metadata = {
   title: 'Notifications | Leadership Fellowship',
@@ -90,6 +91,7 @@ export default async function NotificationsInboxPage() {
     author: row.author_id ? authorById.get(row.author_id) ?? null : null,
     ctaLabel: row.cta_label,
     ctaUrl: row.cta_url,
+    attachments: attachmentLinks(row.id, row.attachments),
     content: row.content_id ? contentById.get(row.content_id) ?? null : null,
   }))
 

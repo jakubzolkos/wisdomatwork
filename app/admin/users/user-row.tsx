@@ -33,7 +33,7 @@ import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { MoreHorizontal, Mail, Trash2, UserX, UserCheck } from 'lucide-react'
 import { ROLE_LABELS, type Role } from '@/lib/roles'
-import { COHORTS, COHORT_NAMES, type Cohort } from '@/lib/cohorts'
+import { COHORTS, COHORT_NAMES, cohortLabel, isCohort, type Cohort } from '@/lib/cohorts'
 import {
   deleteUserAction,
   resendInviteAction,
@@ -218,14 +218,14 @@ export function UserRow({
         </div>
       </div>
 
-      <div className="col-span-6 flex flex-col gap-1.5 md:col-span-2">
+      <div className="col-span-6 flex min-w-0 flex-col gap-1.5 md:col-span-2">
         <Select
           value={role}
           onValueChange={handleRoleChange}
           disabled={pending || !canAssignRoles}
         >
-          <SelectTrigger className="h-9" title={canAssignRoles ? undefined : 'Only a Tech admin can change roles'}>
-            <SelectValue />
+          <SelectTrigger className="h-9 w-full min-w-0" title={canAssignRoles ? undefined : 'Only a Tech admin can change roles'}>
+            <SelectValue className="min-w-0 block! truncate text-left" />
           </SelectTrigger>
           <SelectContent>
             {(Object.keys(ROLE_LABELS) as Role[]).map((r) => (
@@ -243,11 +243,11 @@ export function UserRow({
             disabled={pending || !canAssignRoles}
           >
             <SelectTrigger
-              className="h-8 text-xs"
+              className="h-8 w-full min-w-0 text-xs"
               aria-label="Admin role"
               title={ADMIN_ROLE_DESCRIPTIONS[adminRole]}
             >
-              <SelectValue />
+              <SelectValue className="min-w-0 block! truncate text-left" />
             </SelectTrigger>
             <SelectContent>
               {ADMIN_ROLES.map((r) => (
@@ -260,7 +260,7 @@ export function UserRow({
         )}
       </div>
 
-      <div className="col-span-6 min-w-0 md:col-span-3">
+      <div className="col-span-6 min-w-0 md:col-span-2">
         <Select
           value={schoolTeamId}
           onValueChange={handleSchoolTeamChange}
@@ -285,15 +285,20 @@ export function UserRow({
         </Select>
       </div>
 
-      <div className="col-span-6 md:col-span-1">
+      <div className="col-span-6 min-w-0 md:col-span-2">
         {role === 'fellow' ? (
           <Select
             value={cohortLetter}
             onValueChange={handleCohortLetterChange}
             disabled={pending}
           >
-            <SelectTrigger className="h-9">
-              <SelectValue placeholder="—" />
+            <SelectTrigger
+              className="h-9 w-full min-w-0"
+              title={isCohort(cohortLetter) ? cohortLabel(cohortLetter) : undefined}
+            >
+              {/* Same truncation as the team select: "A · Wisdom Coaching"
+                  used to spill over the Status column at this width. */}
+              <SelectValue placeholder="—" className="min-w-0 block! truncate text-left" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={NONE_COHORT}>—</SelectItem>
@@ -316,7 +321,7 @@ export function UserRow({
         )}
       </div>
 
-      <div className="col-span-10 md:col-span-2">
+      <div className="col-span-10 min-w-0 md:col-span-2">
         <StatusBadge
           isDeactivated={isDeactivated}
           isPending={isPending}

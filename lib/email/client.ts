@@ -1,14 +1,28 @@
 import { Resend } from 'resend'
 
 /**
- * Default sender for the WaW Fellows Portal. Resend's shared
- * `onboarding@resend.dev` works without domain verification but is
- * rate-limited and may only deliver to the email tied to your Resend
- * account. Override with EMAIL_FROM in production once the project's
- * sending domain is verified.
+ * PWP's mailbox. Every portal email (sign-in codes, invites,
+ * notifications, scheduling, feedback) goes out through sendEmail
+ * below, so this is the one place the sender is decided.
+ */
+export const PWP_EMAIL = 'pwp@abigailadamsinstitute.org'
+
+/**
+ * Sender for all portal email: PWP. EMAIL_FROM (set in Vercel) wins when
+ * present, so production must hold the PWP address too, e.g.
+ *   EMAIL_FROM="Wisdom at Work (PWP) <pwp@abigailadamsinstitute.org>"
+ * Resend only sends from a verified domain: abigailadamsinstitute.org
+ * has to be verified in the Resend dashboard (Domains) or every send
+ * fails with a 403.
  */
 export const DEFAULT_FROM =
-  process.env.EMAIL_FROM ?? 'WaW Fellows Portal <onboarding@resend.dev>'
+  process.env.EMAIL_FROM?.trim() || `Wisdom at Work (PWP) <${PWP_EMAIL}>`
+
+/**
+ * Replies go to PWP unless a send sets its own reply-to (feedback
+ * replies to the fellow who wrote it). Override with EMAIL_REPLY_TO.
+ */
+export const DEFAULT_REPLY_TO = process.env.EMAIL_REPLY_TO?.trim() || PWP_EMAIL
 
 let cached: Resend | null = null
 
@@ -48,7 +62,7 @@ export type SendArgs = {
   subject: string
   html: string
   text: string
-  /** Optional override; falls back to DEFAULT_FROM. */
+  /** Optional override; falls back to DEFAULT_FROM (PWP). */
   from?: string
   replyTo?: string
   /**
@@ -79,7 +93,7 @@ export async function sendEmail(args: SendArgs): Promise<SendResult> {
       subject: args.subject,
       html: args.html,
       text: args.text,
-      replyTo: args.replyTo,
+      replyTo: args.replyTo ?? DEFAULT_REPLY_TO,
       tags: args.tags,
       attachments: args.attachments?.map((a) => ({
         filename: a.filename,

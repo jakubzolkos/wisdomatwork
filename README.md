@@ -30,7 +30,8 @@ Copy `.env.example` to `.env.local` and fill it in. `.env.local` is gitignored; 
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Browser, server and proxy clients |
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | `lib/supabase/admin.ts`: invites, login codes, notification dispatch, admin actions |
 | `RESEND_API_KEY` | yes for email | `lib/email/client.ts`. Without it, sending throws and features that send email fail |
-| `EMAIL_FROM` | recommended | Sender address. Defaults to `WaW Fellows Portal <onboarding@resend.dev>` |
+| `EMAIL_FROM` | recommended | Sender for all portal email. Defaults to `Wisdom at Work (PWP) <pwp@abigailadamsinstitute.org>`; the domain must be verified in Resend |
+| `EMAIL_REPLY_TO` | optional | Reply-to for portal email. Defaults to `pwp@abigailadamsinstitute.org` |
 | `NEXT_PUBLIC_SITE_URL` | yes in prod | Absolute links in invite, password and notification emails (`lib/site.ts`). Falls back to the request host, then `VERCEL_URL` |
 | `NEXT_PUBLIC_APP_URL` | used by scheduling | Voting link in poll-invite emails (`lib/scheduling/notify.ts`). Falls back to `https://leadership.app`, so set it or change the code |
 | `CRON_SECRET` | yes in prod | Bearer token checked by `/api/cron/notifications/dispatch` |

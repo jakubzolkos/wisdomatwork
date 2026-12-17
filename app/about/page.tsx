@@ -1,8 +1,12 @@
+import type React from 'react'
 import Link from 'next/link'
 import { Pencil } from 'lucide-react'
 import { requireUser } from '@/lib/auth-server'
 import { StandalonePageTemplate } from '@/components/custom-pages/standalone-page-template'
-import { getAdminPageContent } from '@/app/admin/actions'
+import { loadAboutPage } from '@/app/admin/about/actions'
+import { canAdmin } from '@/lib/admin-access'
+import { safeHref } from '@/lib/about-page'
+import { ABOUT_FONT_FAMILIES } from '@/lib/about-fonts'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/page-header'
 import { KeyDates } from '@/components/about/key-dates'
@@ -64,42 +68,59 @@ function renderContentBlock(block: ContentBlock) {
 }
 
 export default async function AboutPage() {
-  await requireUser()
+  const user = await requireUser()
+  const isAdmin = canAdmin(user, 'content', 'write')
 
-  // Fetch editable body content blocks
-  const bodyContent = await getAdminPageContent('about', 'body')
+  // Header, images, fonts (slot 'settings') and body blocks (slot 'body'),
+  // all edited at /admin/about.
+  const { settings, blocks } = await loadAboutPage()
+  const introHref = safeHref(settings.introLinkUrl)
 
-  // Show edit features only if user is admin (indicated by successful fetch)
-  const isAdmin = bodyContent.ok
-  const blocks: ContentBlock[] = bodyContent.ok ? bodyContent.data : []
+  // Font overrides only when one was picked; 'App default' leaves the
+  // page exactly as styled by globals.css.
+  const headingFont = ABOUT_FONT_FAMILIES[settings.headingFont]
+  const bodyFont = ABOUT_FONT_FAMILIES[settings.bodyFont]
+  const fontVars = {
+    ...(headingFont ? { '--about-heading-font': headingFont } : {}),
+    ...(bodyFont ? { '--about-body-font': bodyFont } : {}),
+  } as React.CSSProperties
 
   return (
     <StandalonePageTemplate>
-      <article className="mx-auto w-full max-w-3xl space-y-10 px-4 pb-16 pt-10 sm:pt-14">
+      <article
+        className="about-page mx-auto w-full max-w-3xl space-y-10 px-4 pb-16 pt-10 sm:pt-14"
+        style={fontVars}
+        data-heading-font={headingFont ? '' : undefined}
+        data-body-font={bodyFont ? '' : undefined}
+      >
         {/* Welcome header section */}
         <PageHeader
           className="mb-0"
-          eyebrow="About the Fellowship"
-          title={"Welcome to the Wisdom at Work Fellows' Portal"}
+          eyebrow={settings.eyebrow || undefined}
+          title={settings.title}
           description={
-            <>
-              <span className="block text-lg font-medium text-foreground">
-                Congratulations and welcome to the{' '}
-                <Link
-                  href="#"
-                  className="text-primary underline decoration-primary/30 underline-offset-[3px] hover:decoration-primary"
-                >
-                  Wisdom at Work Fellowship
-                </Link>
-                !
-              </span>
-              <span className="mt-2 block">
-                This site is your dashboard for the WAW Syllabus, Toolkit, Calendar, and Additional Resources.
-              </span>
-            </>
+            settings.intro || settings.subtitle ? (
+              <>
+                {settings.intro && (
+                  <span className="block text-lg font-medium text-foreground">
+                    {introHref ? (
+                      <Link
+                        href={introHref}
+                        className="text-primary underline decoration-primary/30 underline-offset-[3px] hover:decoration-primary"
+                      >
+                        {settings.intro}
+                      </Link>
+                    ) : (
+                      settings.intro
+                    )}
+                  </span>
+                )}
+                {settings.subtitle && <span className="mt-2 block">{settings.subtitle}</span>}
+              </>
+            ) : undefined
           }
           actions={
-            /* Edit link - only show to admins */
+            /* Edit link - only show to admins who can edit content */
             isAdmin ? (
               <Button asChild variant="outline" size="sm">
                 <a href="/admin/about">
@@ -111,14 +132,15 @@ export default async function AboutPage() {
           }
         />
 
-        {/* Team discussion image */}
-        <figure>
-          <img
-            src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-f3pmyp3Y4Su3IunOJebJvDjlTXdzRP.png"
-            alt="Wisdom at Work Fellows in collaborative discussion"
-            className="w-full rounded-xl border border-border shadow-xs"
-          />
-        </figure>
+        {settings.heroImage.url && (
+          <figure>
+            <img
+              src={settings.heroImage.url}
+              alt={settings.heroImage.alt}
+              className="w-full rounded-xl border border-border shadow-xs"
+            />
+          </figure>
+        )}
 
         {/* Editable body content blocks */}
         {blocks.length > 0 && (
@@ -127,33 +149,40 @@ export default async function AboutPage() {
           </section>
         )}
 
-        {/* Curriculum structure section */}
-        <figure>
-          <img
-            src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-b8MnjRcwfx4lrP2uHyE4GYgMWOaAas.png"
-            alt="Wisdom at Work Three-Year Curriculum Structure"
-            className="w-full rounded-xl border border-border shadow-xs"
-          />
-        </figure>
+        {settings.curriculumImage.url && (
+          <figure>
+            <img
+              src={settings.curriculumImage.url}
+              alt={settings.curriculumImage.alt}
+              className="w-full rounded-xl border border-border shadow-xs"
+            />
+          </figure>
+        )}
 
         {/* Key dates: the viewer's own scheduled sessions, from the curriculum. */}
         <KeyDates />
 
         {/* Foundation attribution section */}
-        <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
-          <div className="flex flex-col items-center gap-6 sm:flex-row sm:gap-8">
-            <p className="text-sm italic leading-relaxed text-muted-foreground sm:w-1/2">
-              This project was made possible through the support of Grant 63617 from the John Templeton Foundation. The opinions expressed in this project are those of the grantee and do not necessarily reflect the views of the John Templeton Foundation.
-            </p>
-            <div className="text-center sm:w-1/2">
-              <img
-                src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/image-kCoiFTogFnqrrOloeNsvOSi9SOMEDN.png"
-                alt="John Templeton Foundation"
-                className="inline-block h-32 w-auto sm:h-40"
-              />
+        {(settings.foundationText || settings.foundationLogo.url) && (
+          <section className="rounded-xl border border-border bg-card p-6 shadow-xs">
+            <div className="flex flex-col items-center gap-6 sm:flex-row sm:gap-8">
+              {settings.foundationText && (
+                <p className="text-sm italic leading-relaxed text-muted-foreground sm:flex-1">
+                  {settings.foundationText}
+                </p>
+              )}
+              {settings.foundationLogo.url && (
+                <div className="text-center sm:flex-1">
+                  <img
+                    src={settings.foundationLogo.url}
+                    alt={settings.foundationLogo.alt}
+                    className="inline-block h-32 w-auto sm:h-40"
+                  />
+                </div>
+              )}
             </div>
-          </div>
-        </section>
+          </section>
+        )}
       </article>
     </StandalonePageTemplate>
   )

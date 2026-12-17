@@ -253,3 +253,13 @@
   .shadow-minimal { box-shadow: var(--shadow-xs); }
   .shadow-card { box-shadow: var(--shadow-sm); }
 }
+
+/* About page fonts, chosen at /admin/about (lib/about-page.ts).
+   The page sets data-heading-font / data-body-font plus the matching
+   CSS variable only when a font other than "App default" is picked. */
+.about-page[data-heading-font] :is(h1, h2, h3) {
+  font-family: var(--about-heading-font);
+}
+.about-page[data-body-font] :is(p, li, .rich-text):not(.eyebrow) {
+  font-family: var(--about-body-font);
+}

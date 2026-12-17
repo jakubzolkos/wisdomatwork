@@ -25,12 +25,22 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
-import { Search, X } from 'lucide-react'
+import { Paperclip, Search, X } from 'lucide-react'
 import {
+  createAttachmentUpload,
   createNotification,
   updateNotification,
   type NotificationFormResult,
 } from './actions'
+import { createClient as createBrowserSupabase } from '@/lib/supabase/client'
+import { STORED_FILES_BUCKET } from '@/lib/stored-files'
+import {
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
+  MAX_TOTAL_ATTACHMENT_BYTES,
+  formatBytes,
+  type NotificationAttachment,
+} from '@/lib/notifications/attachments'
 import {
   NOTIFICATION_KINDS,
   NOTIFICATION_KIND_LABELS,
@@ -51,6 +61,8 @@ import {
 // ---------------------------------------------------------------------------
 
 export type AudienceScope = 'global' | 'cohort' | 'school_team' | 'users'
+/** 'staff' only exists in the form: it is saved as 'users' (every current admin and facilitator). */
+type FormAudienceScope = AudienceScope | 'staff'
 export type ScheduleAction = 'send_now' | 'schedule' | 'draft'
 
 export interface NotificationFormInitial {
@@ -69,6 +81,7 @@ export interface NotificationFormInitial {
   email_enabled: boolean
   email_subject: string | null
   scheduled_for: string | null
+  attachments: NotificationAttachment[]
 }
 
 export interface SchoolTeamOption {
@@ -81,6 +94,8 @@ export interface FellowOption {
   fullName: string
   email: string | null
   cohort: string | null
+  /** Admins and facilitators are 'staff'; they can be picked as recipients too. */
+  role?: 'fellow' | 'staff'
 }
 
 export interface ContentOption {
@@ -123,6 +138,7 @@ const DEFAULTS: NotificationFormInitial = {
   email_enabled: true,
   email_subject: null,
   scheduled_for: null,
+  attachments: [],
 }
 
 const COHORT_CODES = ['A', 'B', 'C'] as const
@@ -169,7 +185,7 @@ export function NotificationDialog({
   const merged: NotificationFormInitial = { ...DEFAULTS, ...initial }
 
   const [kind, setKind] = useState<NotificationKind>(merged.kind)
-  const [scope, setScope] = useState<AudienceScope>(merged.audience_scope)
+  const [scope, setScope] = useState<FormAudienceScope>(merged.audience_scope)
   const [cohortCodes, setCohortCodes] = useState<string[]>(merged.cohort_codes)
   const [schoolTeamIds, setSchoolTeamIds] = useState<string[]>(
     merged.school_team_ids,
@@ -183,6 +199,55 @@ export function NotificationDialog({
   const [scheduledFor, setScheduledFor] = useState<string>(
     isoToLocalInputValue(merged.scheduled_for),
   )
+
+  const [attachments, setAttachments] = useState<NotificationAttachment[]>(merged.attachments)
+  const [uploading, setUploading] = useState<string[]>([])
+  const [attachError, setAttachError] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const staffCount = useMemo(() => fellows.filter((f) => f.role === 'staff').length, [fellows])
+
+  /**
+   * Upload picked files straight to storage (signed upload URL from the
+   * server), so large files never go through the form submit.
+   */
+  async function addFiles(files: FileList | null) {
+    if (!files || files.length === 0) return
+    setAttachError(null)
+    const picked = Array.from(files)
+    if (attachments.length + picked.length > MAX_ATTACHMENTS) {
+      setAttachError(`Attach at most ${MAX_ATTACHMENTS} files.`)
+      return
+    }
+    const total = [...attachments.map((a) => a.size), ...picked.map((f) => f.size)].reduce((n, x) => n + x, 0)
+    if (total > MAX_TOTAL_ATTACHMENT_BYTES) {
+      setAttachError(`Attachments can add up to ${formatBytes(MAX_TOTAL_ATTACHMENT_BYTES)} at most.`)
+      return
+    }
+    const supabase = createBrowserSupabase()
+    for (const file of picked) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        setAttachError(`${file.name} is too large (max ${formatBytes(MAX_ATTACHMENT_BYTES)} per file).`)
+        continue
+      }
+      setUploading((u) => [...u, file.name])
+      try {
+        const res = await createAttachmentUpload({ name: file.name, size: file.size, type: file.type })
+        if (!res.ok) throw new Error(res.message)
+        const { error: upErr } = await supabase.storage
+          .from(STORED_FILES_BUCKET)
+          .uploadToSignedUrl(res.attachment.path, res.token, file, {
+            contentType: file.type || 'application/octet-stream',
+          })
+        if (upErr) throw new Error(upErr.message)
+        setAttachments((list) => [...list, res.attachment])
+      } catch (err) {
+        setAttachError(`${file.name}: ${err instanceof Error ? err.message : 'upload failed'}`)
+      } finally {
+        setUploading((u) => u.filter((n) => n !== file.name))
+      }
+    }
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
 
   const [schoolQuery, setSchoolQuery] = useState('')
   const [fellowQuery, setFellowQuery] = useState('')
@@ -315,6 +380,9 @@ export function NotificationDialog({
           setEmailEnabled(merged.email_enabled)
           setScheduleAction(merged.scheduled_for ? 'schedule' : 'send_now')
           setScheduledFor(isoToLocalInputValue(merged.scheduled_for))
+          setAttachments(merged.attachments)
+          setUploading([])
+          setAttachError(null)
           setSchoolQuery('')
           setFellowQuery('')
           setError(null)
@@ -361,7 +429,7 @@ export function NotificationDialog({
             <Select
               name="audience_scope"
               value={scope}
-              onValueChange={(v) => setScope(v as AudienceScope)}
+              onValueChange={(v) => setScope(v as FormAudienceScope)}
             >
               <SelectTrigger>
                 <SelectValue />
@@ -375,11 +443,20 @@ export function NotificationDialog({
                 >
                   Specific School Team
                 </SelectItem>
+                <SelectItem value="staff" disabled={staffCount === 0}>
+                  All staff (admins &amp; facilitators)
+                </SelectItem>
                 <SelectItem value="users" disabled={fellows.length === 0}>
-                  Specific Fellow
+                  Specific people
                 </SelectItem>
               </SelectContent>
             </Select>
+            {scope === 'staff' && (
+              <p className="text-xs text-muted-foreground">
+                Goes to the {staffCount} active staff account{staffCount === 1 ? '' : 's'}. To pick
+                only some of them, choose &ldquo;Specific people&rdquo;.
+              </p>
+            )}
           </div>
 
           {scope === 'cohort' && (
@@ -502,7 +579,7 @@ export function NotificationDialog({
           {scope === 'users' && (
             <fieldset className="space-y-3 rounded-lg border border-border p-4">
               <legend className="px-1 text-sm font-medium">
-                Fellows (filter by name and pick)
+                People (fellows and staff; filter by name and pick)
               </legend>
               <div className="relative">
                 <Search
@@ -570,11 +647,15 @@ export function NotificationDialog({
                                 </span>
                               )}
                             </span>
-                            {f.cohort && (
+                            {f.role === 'staff' ? (
+                              <Badge variant="secondary" className="shrink-0">
+                                Staff
+                              </Badge>
+                            ) : f.cohort ? (
                               <Badge variant="outline" className="shrink-0">
                                 {cohortLabel(f.cohort)}
                               </Badge>
-                            )}
+                            ) : null}
                           </label>
                         </li>
                       )
@@ -706,6 +787,64 @@ export function NotificationDialog({
             </p>
           </fieldset>
 
+          {/* Attachments: emailed with the notification and linked in the feed */}
+          <fieldset className="space-y-3 rounded-lg border border-border p-4">
+            <legend className="px-1 text-sm font-medium">Attachments (optional)</legend>
+            {attachments.length > 0 && (
+              <ul className="divide-y divide-border rounded-md border border-border">
+                {attachments.map((a) => (
+                  <li key={a.path} className="flex items-center gap-3 px-3 py-2 text-sm">
+                    <Paperclip className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(a.size)}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${a.name}`}
+                      className="rounded-sm p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      onClick={() => setAttachments((list) => list.filter((x) => x.path !== a.path))}
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {uploading.map((name) => (
+              <p key={name} className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Spinner className="h-3.5 w-3.5" /> Uploading {name}…
+              </p>
+            ))}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => void addFiles(e.target.files)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={attachments.length >= MAX_ATTACHMENTS || uploading.length > 0}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Paperclip className="h-3.5 w-3.5" aria-hidden />
+              Add files
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Up to {MAX_ATTACHMENTS} files, {formatBytes(MAX_ATTACHMENT_BYTES)} each and{' '}
+              {formatBytes(MAX_TOTAL_ATTACHMENT_BYTES)} in total. Recipients get them attached to the
+              email, and can open them from the notification in the portal.
+            </p>
+            {attachError && (
+              <p className="text-xs text-destructive" role="alert">
+                {attachError}
+              </p>
+            )}
+            <input type="hidden" name="attachments" value={JSON.stringify(attachments)} />
+            <input type="hidden" name="attachments_had" value={merged.attachments.length > 0 ? '1' : '0'} />
+          </fieldset>
+
           {/* Pin to curriculum item (legacy support) */}
           <div className="space-y-2">
             <Label htmlFor={contentSelectId}>Pin to a curriculum item</Label>
@@ -752,7 +891,7 @@ export function NotificationDialog({
               <span>
                 Also email this notification to recipients
                 <span className="block text-xs text-muted-foreground">
-                  When checked, an email is sent to each fellow in the audience as
+                  When checked, an email is sent to each person in the audience as
                   soon as the notification is published.
                 </span>
               </span>
@@ -860,7 +999,7 @@ export function NotificationDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isPending}>
+            <Button type="submit" disabled={isPending || uploading.length > 0}>
               {isPending && <Spinner className="mr-2 h-4 w-4" />}
               {submitLabel}
             </Button>

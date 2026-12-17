@@ -82,6 +82,8 @@ export interface NotificationRow {
   created_at: string
   updated_at: string | null
   author_id: string | null
+  /** Attached files (068); absent before that migration. See ./attachments. */
+  attachments?: unknown
 }
 
 /**

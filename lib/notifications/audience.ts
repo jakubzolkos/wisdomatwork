@@ -140,7 +140,7 @@ export function describeAudience(audience: AudienceInput): string {
     }
     case 'users': {
       const n = audience.user_ids?.length ?? 0
-      return n === 1 ? '1 fellow' : `${n} fellows`
+      return n === 1 ? '1 person' : `${n} people`
     }
     case 'year':
       return 'Year (legacy)'

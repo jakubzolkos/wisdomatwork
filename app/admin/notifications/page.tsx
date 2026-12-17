@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   XCircle,
   Send,
+  Paperclip,
 } from 'lucide-react'
 import {
   NotificationDialog,
@@ -45,6 +46,7 @@ import { ProgramRemindersCard } from './program-reminders-card'
 import { pendingProgramReminders } from './reminder-actions'
 import { requireAdminPage } from '@/lib/admin-access-server'
 import { cohortLabel } from '@/lib/cohorts'
+import { parseAttachments, type NotificationAttachment } from '@/lib/notifications/attachments'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,6 +73,7 @@ interface NotificationRowDto {
   scheduled_for: string | null
   sent_at: string | null
   published_at: string | null
+  attachments: NotificationAttachment[]
   author: { full_name: string | null } | null
   content: {
     id: string
@@ -135,12 +138,12 @@ function audienceLabel(
     }
     case 'users': {
       const ids = row.user_ids ?? []
-      if (ids.length === 0) return 'Specific fellow'
+      if (ids.length === 0) return 'Specific people'
       const names = ids
         .map((id) => fellowNameById.get(id))
         .filter((n): n is string => !!n)
-      if (names.length === 1) return names[0] ?? 'Specific fellow'
-      return `${names[0] ?? 'Fellow'} +${names.length - 1}`
+      if (names.length === 1) return names[0] ?? 'Specific person'
+      return `${names[0] ?? 'Someone'} +${names.length - 1}`
     }
     default:
       return 'Custom'
@@ -214,7 +217,8 @@ export default async function AdminNotificationsPage({
     supabase
       .from('notifications')
       .select(
-        'id, kind, status, title, body, pinned, audience_scope, cohort_codes, school_team_ids, user_ids, content_id, cta_label, cta_url, email_enabled, email_subject, scheduled_for, sent_at, published_at, author:profiles!author_id(full_name), content:labs!content_id(id, title, year_id, module_id)',
+        // '*' (not a column list) so this works before and after 068 adds attachments.
+        '*, author:profiles!author_id(full_name), content:labs!content_id(id, title, year_id, module_id)',
       )
       .in('status', statuses)
       .order('pinned', { ascending: false })
@@ -228,7 +232,7 @@ export default async function AdminNotificationsPage({
     supabase.from('cohorts').select('id, name').order('name'),
     supabase
       .from('profiles')
-      .select('id, full_name, email, cohort, role')
+      .select('id, full_name, email, cohort, role, deactivated_at')
       .order('full_name'),
     supabase.from('years').select('id, title, order_index').order('order_index'),
     supabase
@@ -271,13 +275,16 @@ export default async function AdminNotificationsPage({
   }))
   const schoolNameById = new Map(schoolTeams.map((s) => [s.id, s.name]))
 
+  // Everyone who can receive a notification: fellows plus staff
+  // (admins and facilitators), who are badged "Staff" in the picker.
   const fellows: FellowOption[] = (fellowRows ?? [])
-    .filter((p) => p.role === 'fellow')
+    .filter((p) => !p.deactivated_at && ['fellow', 'admin', 'facilitator'].includes(p.role))
     .map((p) => ({
       id: p.id,
-      fullName: p.full_name ?? p.email ?? 'Unnamed fellow',
+      fullName: p.full_name ?? p.email ?? 'Unnamed user',
       email: p.email ?? null,
       cohort: (p.cohort as string | null) ?? null,
+      role: p.role === 'fellow' ? ('fellow' as const) : ('staff' as const),
     }))
   const fellowNameById = new Map(fellows.map((f) => [f.id, f.fullName]))
 
@@ -292,6 +299,7 @@ export default async function AdminNotificationsPage({
     cohort_codes: (r.cohort_codes as string[] | null) ?? null,
     school_team_ids: (r.school_team_ids as string[] | null) ?? null,
     user_ids: (r.user_ids as string[] | null) ?? null,
+    attachments: parseAttachments((r as { attachments?: unknown }).attachments),
     content_id: r.content_id,
     cta_label: r.cta_label,
     cta_url: r.cta_url,
@@ -485,6 +493,23 @@ export default async function AdminNotificationsPage({
                   <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
                     {row.body}
                   </p>
+                  {row.attachments.length > 0 && (
+                    <ul className="flex flex-wrap gap-1.5">
+                      {row.attachments.map((a, i) => (
+                        <li key={a.path}>
+                          <a
+                            href={`/api/notifications/${row.id}/attachments/${i}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-foreground hover:bg-accent"
+                          >
+                            <Paperclip className="h-3 w-3" aria-hidden />
+                            {a.name}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {row.cta_label && row.cta_url && (
                     <p className="text-xs text-muted-foreground">
                       CTA: <span className="font-medium text-foreground">{row.cta_label}</span>{' '}
@@ -580,6 +605,7 @@ export default async function AdminNotificationsPage({
                       email_enabled: row.email_enabled,
                       email_subject: row.email_subject,
                       scheduled_for: row.scheduled_for,
+                      attachments: row.attachments,
                     }}
                     trigger={
                       <Button variant="ghost" size="sm" aria-label="Edit">

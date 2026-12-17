@@ -1,29 +1,125 @@
+>>> Live tracker (from Oct 4): https://claude.ai/artifact/B7QSfcPThPBAbF8LkYzd59
+>>> "Fellows Portal – Tracker" doc. Update THAT, not this file; this file is the Oct 4 snapshot.
+>>> Team walkthrough doc: https://claude.ai/artifact/XV3PVYbBGuJCHqx6oyrAVU
+
 ========================================================================
-PRE-LAUNCH (Sep 29 – Oct 6) — Cohort A (Oct 7) + Cohort B (starts launch week)
+PRE-LAUNCH (Sep 29 – Oct 6) — Cohort A (Oct 7); Cohort B portal access from November
 Budget: 20h. Estimates in brackets.
 ========================================================================
 
-[ ] [1h]   Production safety: remove demo accounts (029_seed_demo_fellows.sql,
-           031_rotate_demo_password_wisdom123.sql); set NEXT_PUBLIC_APP_URL
-           (falls back to leadership.app), EMAIL_FROM (resend.dev lands in spam), CRON_SECRET
-[ ] [2h]   Audit RLS: cohort-gated tables (phases, modules, items, library) + storage bucket
-[ ] [4h]   Load real Cohort A + B fellows (cohort = 'A' / 'B'), both syllabi, dates,
-           assignments; tag library resources per cohort (A / B / both)
-[ ] [4h]   Move Drive files into a private Supabase bucket; serve via an authenticated
+[X]        Remove demo/test accounts (Oct 3, scripts/load-2026-27-cohorts.ts): 5 test
+           accounts, stale invites, dummy schools + "Demo School" team deleted; 6 departing
+           fellows (dlewis, summer.sanders, Atchison x4) deactivated + banned; shared 014
+           seed password (WisdomAtWork2526!) replaced with random passwords
+[X]        Production env (confirmed Oct 3): RESEND_API_KEY, EMAIL_FROM, NEXT_PUBLIC_SITE_URL,
+           NEXT_PUBLIC_APP_URL, CRON_SECRET are set on the live site
+[X]        063_protect_profile_columns.sql applied + verified Oct 3 (temp account: become
+           admin / switch cohort / un-deactivate / change email all BLOCKED; name/title/bio
+           edits and service-role admin actions still work). RLS audit (Oct 3, temp accounts, deleted) proved any signed-in fellow can
+           PATCH their own profile via the API to {role: 'admin', cohort: null} and become a
+           full admin (also: switch cohort, clear deactivation). 063 blocks those columns for
+           non-admins; the profile editor is unaffected.
+[X]        Completion is final for fellows (Oct 4): no "Mark incomplete" in footer/sidebar,
+           the action refuses it, a completed item's reflection can be edited not removed;
+           064 applied + verified (temp fellow: API delete removes 0 rows). Staff can unmark.
+[ ] Supabase dashboard: Authentication -> "Allow new users to sign up" should be OFF
+           (invite-only; couldn't verify from the API without emailing a real address)
+[X]        RLS audit (Oct 3). OK: anon reads nothing; school_teams now has RLS (SCHEMA.md is
+           outdated); fellows can't read research IDs, invitations, login codes or others'
+           completions; storage blocks direct downloads/listing (lab files, guides); fellows
+           can't write labs/school_teams/other profiles. Accepted for now (post-launch):
+           - every signed-in user can read all profiles incl. emails (community directory)
+           - labs/modules/years are readable by any fellow via the API, incl. the other
+             cohort's Zoom/survey links (the app gates them; RLS doesn't)
+[X] [4h]   Load real Cohort A + B fellows (Oct 3): 23 A + 24 B, 7 new schools + teams,
+           Unique IDs (profile_research_ids, 062) shown on profile + survey pages;
+           Phase 1 renamed to the new Deep Learning syllabus with Cohort B dates/Zoom/RoL
+           links (sessions + surveys gated to B; readings stay A+B); Phase 2 Wisdom
+           Coaching built for A (pre-survey + sessions 1-5 with dates/Zoom); Lab One/Two
+           field guides tagged A+B. Re-run the loader after editing
+           scripts/data/cohorts-2026-27.ts.
+[X] [4h]   Move Drive files into a private Supabase bucket; serve via an authenticated
            route with short-lived signed URLs (I upload files; no admin UI yet)
+[X]        Run 061 (sequential modules) and 062 (research IDs) in Supabase; 060 already applied
+[X]        Barbara's answers (Oct 3) applied: Kurkowski ID confirmed; placeholder items
+           (survey with no link = can't be ticked, doesn't lock the sequence or count
+           toward progress) for every RoP, WC RoL 2-5, WL 5 RoL, Post-Program Surveys and
+           Capstone/Feedback sign-ups; Lab Two's old RoP link removed; lab order is now
+           RoL -> Field Work -> RoP; Ashleigh + Caitlin made admins
+[X]        Staff accounts (Oct 3): Barbara, Ashleigh, Caitlin, Mark = admin; Karen =
+           facilitator (sees all curriculum, no /admin) until she asks for more;
+           pwal@ "ADMIN ADMIN" test admin deleted
+[ ] Ask Barbara: Andrea, Maura, Manee, Mirka are still full admins but weren't on her
+           list - keep or deactivate?
+[X]        WC RoL 1 and the old Listening Launch Zoom blanked until published (Barbara: forms
+           go out after the lab; she's making a new Zoom). URLs to restore are in
+           scripts/data/cohorts-2026-27.ts.
+[X]        Invite flow fixed (lib/invitations/invite.ts): "Resend invite" used to wipe the
+           fellow's school_team_id (it passed a cohorts.id). Now accepts either id and never
+           clears a team it can't resolve; simulated for all 47 fellows -> team kept.
+[X]        Removed the leftover "test test test" announcement (Maura, Jul 14, pinned, Zoom
+           Link) and its 30 recipient rows (Oct 3)
+[ ] Decide: returning Cohort A sees "Year One: 0/14" with Labs Two-Five locked (last year's
+           material). Options: leave as an archive, make Phase 1 B-only, or unlock it for A
+[ ] ONGOING (not a launch blocker; placeholders already cover every missing link):
+           fill in links as the WaW team publishes them (edit scripts/data/cohorts-2026-27.ts,
+           re-run the loader). Forms are released one at a time after each session:
+           - WC RoL 2-5; WL 5 RoL (doc repeated the WL 4 link)
+           - Reflection on Practice forms (none made yet for this year)
+           - Post-Program Surveys (~May 2027), Capstone + Feedback sign-ups (Google Forms,
+             made 1-2 weeks before)
+           - Zoom for Listening Launch + North Star: Barbara making one Mon Oct 5; Listening
+             Launch sign-up form for principals still to be sent
+           - St Mary's TBD = Cindy Pasowicz (WAWBKLUO6V, from her guide): need role + email
+             to create her account and upload her guide
+           - Library: Cohort A Toolkit (still being designed). Lab Four Field Guide may
+             not exist (Barbara has no access to it): the example.com placeholder is hidden
+             from fellows (cohorts = {}); attach the file + set cohorts if it turns up.
+             [Done Oct 3: Reflective Listening Protocol uploaded to
+             library/reflective-listening-protocol-2025.pdf, no longer a Drive link]
+[X]        Personal documents on /profile ("Your documents"): 43 personalized Orientation
+           Guides uploaded to course-files fellows/<id>/orientation-guide.pdf, matched by
+           the Unique ID inside each PDF (scripts/upload-orientation-guides.ts); opened via
+           /files/mine/<doc>, which only ever serves the signed-in user's own folder
+[ ] Orientation guide follow-ups (ask Barbara):
+           - Holy Rosary: no guides received (Rocha, Glass, Baker, Morgan)
+           - St Mary's TBD is Cindy Pasowicz (WAWBKLUO6V, per her guide): need role + email
+           - David Lewis + Summer Sanders have 2026-27 Wisdom Coaching guides with IDs but
+             aren't on the roster; both were deactivated. Continuing or not?
+[ ] Signed RPPs: upload as fellows/<id>/research-partnership-agreement.pdf once received
+           (same script pattern; the profile card already lists it when present)
+[ ] [0.5h] Content check with Karen/Mark: lab readings are last year's files filed by lab
+           number (e.g. Lab Two "Institutional North Star" -> Tigner cardinal virtues);
+           field guides are the 2025-2026 versions; library/pwf-in-summary-2025-2026.pdf
+           is in the bucket but not linked from anything
 [ ] [1.5h] Quick wins using what already exists:
-           - Surveys (temporary): module-linked items with self-mark completion
+           - [X] Surveys (temporary): module-linked items with self-mark completion
            - Appointment link (Calendly / Google appointment schedule)
-           - Ecosystem links via custom pages (blog/Substack, WAW pages, podcast)
-           - Hide community section (Phase 3, clutter)
+           - [~] Ecosystem links: "Wisdom at Work" custom page created UNPUBLISHED (program
+             site + waw@ email + Templeton credit, from the guides). Review at walkthrough,
+             publish in Admin -> Custom pages; add Substack/podcast URLs if they exist
+           - [X] Hide community section: COMMUNITY_ENABLED = false (lib/features.ts) hides
+             the nav link, /community (redirects fellows) and the reflections-feed link;
+             staff still see it
+           - Library tag shows "PWF˜Protocols" (broken ™ character in existing data)
 [ ] [4h]   Playwright: setup + test fellows A/B + admin in a test DB, and 3 critical tests:
            - Cohort A cannot reach Cohort B pages/resources, and vice versa
            - logged-out user is redirected; file URLs return 401/403
            - fellow cannot open /admin
-[ ] [2h]   Manual smoke test: login + email codes, dashboards per cohort, real iPhone +
-           Android, 2–3 team members try it
-[ ] [1.5h] Fix issues, code freeze, invite Cohort A + Cohort B
-           (confirm Cohort B first-session date so invites go out before it)
+[ ] [1h]   Manual smoke test, remaining part (only you): real email-code login on the live
+           site, a real fellow's Unique ID + orientation guide, iPhone + Android, 2-3 team
+           members. Done Oct 3 in Cohort A preview (local): Phase 1 shows readings/field
+           work only, B's session URL -> 404, locks + "Complete X to unlock", WC1 shows
+           "Wed Oct 7, 2:00 PM EDT" with Join not yet open, placeholder survey can't be
+           ticked, Community hidden. Fixed: dashboard "Your progress" counted placeholders
+           (24 vs 11). Cohort B preview not clicked through (UI switch kept failing).
+[ ] [1h]   Team walkthrough Oct 5 or 6 (Barbara's priority): show Karen exactly what
+           fellows will see and what is shared with them, before any invites go out
+[ ] [1.5h] Fix issues, code freeze, invite Cohort A after the walkthrough
+           (Wisdom Coaching One is Wed Oct 7, 2pm ET). Accounts already exist, so the
+           invite is just the welcome email.
+[ ] Cohort B invites: November at the earliest (Barbara). Their Listening Launch
+           (Oct 14/21) runs through a sign-up form to principals, not the portal.
 
 Deferred to post-launch (Wk 1–2): admin file upload UI, "Where am I" dashboard polish,
 remaining Playwright tests (login, per-cohort dashboard, mobile viewports).

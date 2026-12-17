@@ -4,6 +4,8 @@ import { sendNotificationEmail } from '@/lib/email/send'
 import { isEmailConfigured, type EmailAttachment } from '@/lib/email/client'
 import { buildSessionIcs } from '@/lib/email/ics'
 import { siteUrl } from '@/lib/site'
+import { STORED_FILES_BUCKET } from '@/lib/stored-files'
+import { parseAttachments } from './attachments'
 import { describeAudience, resolveRecipients } from './audience'
 import { renderMerge, safeCtaUrl, writesOwnGreeting } from './merge-fields'
 import { loadSessionInfo, recipientMergeData, sessionMergeData, type SessionInfo } from './session-info'
@@ -40,6 +42,31 @@ function inviteFromSession(session: SessionInfo): EmailAttachment {
     url: session.url,
   })
   return { filename: 'session.ics', content, contentType: 'text/calendar; charset=utf-8; method=PUBLISH' }
+}
+
+/**
+ * Download the notification's attached files once, to send with every
+ * email. Throws if one can't be read, so the dispatch fails visibly
+ * instead of emailing people without the file they were promised.
+ */
+async function loadFileAttachments(
+  supabase: SupabaseClient,
+  raw: unknown,
+): Promise<EmailAttachment[]> {
+  const files = parseAttachments(raw)
+  const out: EmailAttachment[] = []
+  for (const file of files) {
+    const { data, error } = await supabase.storage.from(STORED_FILES_BUCKET).download(file.path)
+    if (error || !data) {
+      throw new Error(`Could not read attachment "${file.name}": ${error?.message ?? 'not found'}`)
+    }
+    out.push({
+      filename: file.name,
+      content: Buffer.from(await data.arrayBuffer()),
+      contentType: file.type,
+    })
+  }
+  return out
 }
 
 export interface DispatchResult {
@@ -220,6 +247,8 @@ export async function dispatchNotification(
         notification.kind === 'reminder' && session ? inviteFromSession(session) : null
       const sessionFields = sessionMergeData(session)
       const ownGreeting = writesOwnGreeting(notification.body)
+      const fileAttachments = await loadFileAttachments(supabase, notification.attachments)
+      const attachments = [...(sessionInvite ? [sessionInvite] : []), ...fileAttachments]
 
       // Strictly serial: keeps us comfortably inside Resend's free
       // rate limit (2 req/s) and lets us record per-row results
@@ -248,7 +277,7 @@ export async function dispatchNotification(
           portalUrl,
           subjectOverride: fill(notification.email_subject),
           footerNote: `Audience: ${audienceLabel}`,
-          attachments: sessionInvite ? [sessionInvite] : undefined,
+          attachments: attachments.length > 0 ? attachments : undefined,
           autoGreeting: !ownGreeting,
         })
 

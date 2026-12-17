@@ -282,8 +282,8 @@ export default async function AdminUsersPage({
           <div className="hidden grid-cols-12 gap-4 border-b border-border bg-muted/50 px-4 py-3 text-xs font-medium uppercase tracking-wide text-muted-foreground md:grid">
             <div className="col-span-3">Name</div>
             <div className="col-span-2">Role</div>
-            <div className="col-span-3">School Team</div>
-            <div className="col-span-1">Cohort</div>
+            <div className="col-span-2">School Team</div>
+            <div className="col-span-2">Cohort</div>
             <div className="col-span-2">Status</div>
             <div className="col-span-1 text-right">Actions</div>
           </div>

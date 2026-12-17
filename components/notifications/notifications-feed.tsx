@@ -15,6 +15,7 @@ import {
   ChevronUp,
   ExternalLink,
   Megaphone,
+  Paperclip,
   Pin,
   Trash2,
   X,
@@ -38,6 +39,8 @@ export interface FeedItemView {
   author: { name: string; initials: string } | null
   ctaLabel: string | null
   ctaUrl: string | null
+  /** Attached files (068), as links through the access-checked route. */
+  attachments?: { name: string; href: string }[]
   content: { id: string; title: string; href: string } | null
 }
 
@@ -385,6 +388,25 @@ function FeedRow({
             "Open the lab" link. `ctaUrl` is a free-form CTA the admin
             set in the notification dialog. Both can coexist.
           */}
+          {item.attachments && item.attachments.length > 0 && (
+            <ul className="flex flex-wrap gap-2 pt-2" aria-label="Attachments">
+              {item.attachments.map((a) => (
+                <li key={a.href}>
+                  <a
+                    href={a.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={markRead}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-accent"
+                  >
+                    <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span className="truncate">{a.name}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+
           {(item.content || (item.ctaUrl && item.ctaLabel)) && (
             <div className="flex flex-wrap gap-2 pt-2">
               {item.content && (

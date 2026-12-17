@@ -10,6 +10,7 @@ import type { FeedItemView } from '@/components/notifications/notifications-feed
 import type { NotificationKind } from '@/lib/notifications/types'
 import { hasMergeFields, safeCtaUrl } from '@/lib/notifications/merge-fields'
 import { createViewerMerger } from '@/lib/notifications/merge-for-viewer'
+import { attachmentLinks } from '@/lib/notifications/attachments'
 
 // ============================================================================
 // Types
@@ -242,7 +243,8 @@ export async function getDashboardData(): Promise<DashboardData> {
   const { data: notificationRows } = await supabase
     .from('notifications')
     .select(
-      'id, kind, title, body, pinned, sent_at, published_at, cta_label, cta_url, author:profiles!author_id(full_name), content:labs!content_id(id, title, year_id, module_id)',
+      // '*' so this works before and after 068 adds attachments.
+      '*, author:profiles!author_id(full_name), content:labs!content_id(id, title, year_id, module_id)',
     )
     .eq('status', 'sent')
     .order('pinned', { ascending: false })
@@ -311,6 +313,7 @@ export async function getDashboardData(): Promise<DashboardData> {
       // filling; otherwise there is no button.
       ctaLabel: ctaUrl && row.cta_label ? (merge ? merge(row.cta_label, contentRecord?.id) : row.cta_label) : null,
       ctaUrl,
+      attachments: attachmentLinks(row.id, (row as { attachments?: unknown }).attachments),
       content: contentRecord
         ? {
             id: contentRecord.id,

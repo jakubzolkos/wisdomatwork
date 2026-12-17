@@ -14,6 +14,17 @@ import {
 } from '@/lib/notifications/types'
 import { assertAdminArea } from '@/lib/admin-access-server'
 import { isAllowedCtaTemplate } from '@/lib/notifications/merge-fields'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { STORED_FILES_BUCKET } from '@/lib/stored-files'
+import {
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
+  MAX_TOTAL_ATTACHMENT_BYTES,
+  formatBytes,
+  parseAttachments,
+  safeFileName,
+  type NotificationAttachment,
+} from '@/lib/notifications/attachments'
 
 export type NotificationFormResult =
   | { ok: true; id: string; status: NotificationStatus; message: string }
@@ -100,6 +111,29 @@ async function resolveAudience(
   schoolTeamIds: string[],
   userIds: string[],
 ): Promise<AudienceInput & { year_id: null; cohort_id: null }> {
+  // "All staff" is stored as a 'users' audience of everyone who is staff
+  // (admin or facilitator) right now, so it needs no new scope in the
+  // database, its RLS, or the dispatcher. Service role: staff profiles
+  // are read whatever the caller's RLS allows.
+  if (scope === 'staff') {
+    const { data, error } = await createAdminClient()
+      .from('profiles')
+      .select('id')
+      .in('role', ['admin', 'facilitator'])
+      .is('deactivated_at', null)
+    if (error) throw error
+    const ids = (data ?? []).map((r) => r.id as string)
+    if (ids.length === 0) throw new Error('There are no active staff accounts to send to.')
+    return {
+      audience_scope: 'users',
+      cohort_codes: null,
+      school_team_ids: null,
+      user_ids: ids,
+      year_id: null,
+      cohort_id: null,
+    }
+  }
+
   if (!isSupportedScope(scope)) throw new Error('Invalid audience scope')
 
   if (scope === 'global') {
@@ -158,7 +192,7 @@ async function resolveAudience(
   // scope === 'users'
   const cleaned = userIds.filter((id) => UUID_RE.test(id))
   if (cleaned.length === 0) {
-    throw new Error('Pick at least one fellow.')
+    throw new Error('Pick at least one person.')
   }
   const { data: existingUsers, error: usersErr } = await supabase
     .from('profiles')
@@ -168,7 +202,7 @@ async function resolveAudience(
   const foundUsers = new Set((existingUsers ?? []).map((r) => r.id))
   const missingUsers = cleaned.filter((id) => !foundUsers.has(id))
   if (missingUsers.length > 0) {
-    throw new Error('One or more fellows could not be found. Please reselect.')
+    throw new Error('One or more people could not be found. Please reselect.')
   }
   return {
     audience_scope: 'users',
@@ -223,6 +257,88 @@ function parseCta(fd: FormData): { cta_label: string | null; cta_url: string | n
 }
 
 // ---------------------------------------------------------------------------
+// Attachments
+// ---------------------------------------------------------------------------
+
+/**
+ * The attachments the form submitted (a JSON list in `attachments`),
+ * checked against the limits. Paths must be ones createAttachmentUpload
+ * handed out (notifications/<uuid>/<name>).
+ */
+function parseFormAttachments(fd: FormData): NotificationAttachment[] {
+  const list = parseAttachments(fd.get('attachments'))
+  if (list.length > MAX_ATTACHMENTS) {
+    throw new Error(`Attach at most ${MAX_ATTACHMENTS} files.`)
+  }
+  const total = list.reduce((n, a) => n + a.size, 0)
+  if (total > MAX_TOTAL_ATTACHMENT_BYTES) {
+    throw new Error(`Attachments add up to ${formatBytes(total)}; the limit is ${formatBytes(MAX_TOTAL_ATTACHMENT_BYTES)}.`)
+  }
+  return list
+}
+
+/**
+ * Only write the attachments column when there is something to say, so
+ * notifications keep saving on a database where 068 hasn't run yet.
+ */
+function attachmentsPatch(
+  list: NotificationAttachment[],
+  hadAttachments: boolean,
+): { attachments?: NotificationAttachment[] } {
+  return list.length > 0 || hadAttachments ? { attachments: list } : {}
+}
+
+function missingColumnHint(message: string): string {
+  return /attachments/.test(message) && /column|schema cache/i.test(message)
+    ? 'Attachments need database migration 068_notification_attachments.sql. Run it in Supabase, then try again.'
+    : message
+}
+
+/**
+ * A one-time signed upload URL for one attachment. The browser uploads
+ * the file straight to storage with it (no server-action size limit),
+ * then submits the returned path with the form.
+ */
+export async function createAttachmentUpload(input: {
+  name: string
+  size: number
+  type: string
+}): Promise<
+  | { ok: true; attachment: NotificationAttachment; token: string }
+  | { ok: false; message: string }
+> {
+  try {
+    await assertAdminArea('comms')
+    if (!input.name || typeof input.size !== 'number' || input.size <= 0) {
+      return { ok: false, message: 'That file is empty.' }
+    }
+    if (input.size > MAX_ATTACHMENT_BYTES) {
+      return {
+        ok: false,
+        message: `${input.name} is ${formatBytes(input.size)}; each file can be at most ${formatBytes(MAX_ATTACHMENT_BYTES)}.`,
+      }
+    }
+    const path = `notifications/${crypto.randomUUID()}/${safeFileName(input.name)}`
+    const { data, error } = await createAdminClient()
+      .storage.from(STORED_FILES_BUCKET)
+      .createSignedUploadUrl(path)
+    if (error || !data) return { ok: false, message: error?.message ?? 'Could not start the upload.' }
+    return {
+      ok: true,
+      token: data.token,
+      attachment: {
+        path,
+        name: input.name.slice(0, 200),
+        size: input.size,
+        type: input.type || 'application/octet-stream',
+      },
+    }
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : 'Could not start the upload.' }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Create
 // ---------------------------------------------------------------------------
 
@@ -249,6 +365,7 @@ export async function createNotification(
     const cta = parseCta(fd)
     const emailEnabled = fd.get('email_enabled') === 'on'
     const emailSubject = optionalString(fd, 'email_subject')
+    const attachments = parseFormAttachments(fd)
 
     const { mode, scheduled_for } = parseSchedule(fd)
     const initialStatus: NotificationStatus =
@@ -269,12 +386,13 @@ export async function createNotification(
         email_subject: emailSubject,
         scheduled_for,
         content_id: contentId,
+        ...attachmentsPatch(attachments, false),
         ...audience,
       })
       .select('id')
       .single<{ id: string }>()
     if (error || !data) {
-      throw new Error(error?.message ?? 'Could not save notification')
+      throw new Error(missingColumnHint(error?.message ?? 'Could not save notification'))
     }
 
     let finalStatus: NotificationStatus = initialStatus
@@ -343,6 +461,8 @@ export async function updateNotification(
     const cta = parseCta(fd)
     const emailEnabled = fd.get('email_enabled') === 'on'
     const emailSubject = optionalString(fd, 'email_subject')
+    const attachments = parseFormAttachments(fd)
+    const hadAttachments = fd.get('attachments_had') === '1'
 
     const { data, error } = await supabase
       .from('notifications')
@@ -357,13 +477,14 @@ export async function updateNotification(
         email_subject: emailSubject,
         content_id: contentId,
         updated_at: new Date().toISOString(),
+        ...attachmentsPatch(attachments, hadAttachments),
         ...audience,
       })
       .eq('id', id)
       .select('id, status')
       .maybeSingle<{ id: string; status: NotificationStatus }>()
     if (error || !data) {
-      throw new Error(error?.message ?? 'Notification not found')
+      throw new Error(missingColumnHint(error?.message ?? 'Notification not found'))
     }
 
     revalidatePath('/admin/notifications')
@@ -383,8 +504,15 @@ export async function deleteNotification(fd: FormData) {
   await assertAdminArea('comms')
   const supabase = await createClient()
   const id = requiredString(fd, 'id')
+  const { data: row } = await supabase.from('notifications').select('*').eq('id', id).maybeSingle()
   const { error } = await supabase.from('notifications').delete().eq('id', id)
   if (error) throw error
+  // Best effort: drop the notification's attached files from storage.
+  const paths = parseAttachments((row as { attachments?: unknown } | null)?.attachments).map((a) => a.path)
+  if (paths.length > 0) {
+    const { error: rmErr } = await createAdminClient().storage.from(STORED_FILES_BUCKET).remove(paths)
+    if (rmErr) console.error('[notifications] could not remove attachments', rmErr.message)
+  }
   revalidatePath('/admin/notifications')
   revalidatePath('/dashboard')
   revalidatePath('/notifications')
